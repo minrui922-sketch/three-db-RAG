@@ -1,0 +1,17 @@
+# Development overrides
+app:
+  debug: true
+
+server:
+  workers: 1
+
+mysql:
+  echo: true     # Log SQL queries in dev
+
+logging:
+  level: "DEBUG"
+  format: "console"
+  file: null     # Log to stdout only in dev
+
+metrics:
+  enabled: false

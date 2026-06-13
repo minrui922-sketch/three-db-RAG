@@ -1,0 +1,97 @@
+# ============================================
+# Enterprise RAG Q&A System - Default Config
+# ============================================
+
+app:
+  name: "Enterprise RAG Q&A System"
+  version: "1.0.0"
+  debug: false
+  secret_key: null  # MUST be set via env APP_SECRET_KEY
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+  timeout_seconds: 60
+
+mysql:
+  host: "localhost"
+  port: 3306
+  user: "raguser"
+  password: null       # set via MYSQL_PASSWORD env
+  database: "rag_qa"
+  pool_size: 20
+  max_overflow: 40
+  pool_recycle: 3600
+  echo: false
+
+redis:
+  host: "localhost"
+  port: 6379
+  password: null       # set via REDIS_PASSWORD env
+  db: 0
+  pool_max_connections: 50
+  highfreq_ttl_seconds: 604800   # 7 days
+  session_ttl_seconds: 1800      # 30 min
+  socket_timeout: 5
+
+milvus:
+  host: "localhost"
+  port: 19530
+  collection_name: "doc_chunks"
+  dim: 1024              # BGE M3 embedding dimension
+  metric_type: "COSINE"
+  index_type: "HNSW"
+  index_params:
+    M: 16
+    efConstruction: 200
+  search_params:
+    ef: 64
+    top_k: 20
+
+classifier:
+  model_path: "models/bert_classifier/"
+  model_name: "bert-base-chinese"
+  max_length: 128
+  threshold: 0.5
+  batch_size: 32
+  device: "cpu"          # "cpu" or "cuda"
+
+embedding:
+  model_name: "BAAI/bge-m3"
+  device: "cpu"          # "cpu" or "cuda"
+  batch_size: 32
+  normalize: true
+
+reranker:
+  model_name: "BAAI/bge-reranker-v2-m3"
+  device: "cpu"
+  top_k: 5
+  batch_size: 16
+
+llm:
+  provider: "deepseek"      # "claude" or "deepseek" or "openai_compatible"
+  model: "deepseek-chat"
+  api_key: null              # set via LLM_API_KEY env
+  base_url: "https://api.deepseek.com/v1"  # OpenAI-compatible base URL
+  max_tokens: 1024
+  temperature: 0.3
+  system_prompt: "你是一个企业内部问答助手。请基于提供的上下文信息，准确、简洁地回答员工的问题。如果上下文信息不足以回答问题，请明确说明。"
+
+chunking:
+  strategy: "recursive_character"
+  chunk_size: 512
+  chunk_overlap: 50
+  sliding_window_size: 512
+  sliding_stride: 256
+  min_chunk_length: 100
+  long_doc_threshold: 50000  # chars; use sliding window for docs over this
+
+logging:
+  level: "INFO"
+  format: "json"          # "json" or "console"
+  file: "logs/app.log"
+
+metrics:
+  enabled: false
+  prometheus_port: 9090

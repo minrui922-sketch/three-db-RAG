@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enterprise RAG Q&A System</title>
+<style>
+:root {
+  --primary: #4f46e5; --primary-light: #6366f1; --primary-dark: #3730a3;
+  --success: #059669; --warning: #d97706; --danger: #dc2626;
+  --bg: #f1f5f9; --bg-card: #ffffff; --bg-sidebar: #1e293b;
+  --text: #1e293b; --text-light: #64748b; --text-lighter: #94a3b8;
+  --border: #e2e8f0; --radius: 12px; --radius-sm: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,.08); --shadow-md: 0 4px 6px rgba(0,0,0,.07);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; overflow:hidden; }
+
+/* Sidebar */
+.sidebar { width:260px; background:var(--bg-sidebar); color:#e2e8f0; display:flex; flex-direction:column; flex-shrink:0; overflow-y:auto; }
+.sidebar-header { padding:20px; border-bottom:1px solid rgba(255,255,255,.1); }
+.sidebar-header h1 { font-size:15px; font-weight:700; letter-spacing:-.3px; }
+.sidebar-header .subtitle { font-size:11px; color:#94a3b8; margin-top:4px; }
+.sidebar-nav { flex:1; padding:12px 8px; }
+.nav-item { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--radius-sm); cursor:pointer; font-size:13px; color:#94a3b8; transition:.15s; margin-bottom:2px; }
+.nav-item:hover { background:rgba(255,255,255,.08); color:#e2e8f0; }
+.nav-item.active { background:var(--primary); color:#fff; }
+.nav-item .icon { width:20px; text-align:center; font-size:15px; }
+.sidebar-footer { padding:16px; border-top:1px solid rgba(255,255,255,.1); font-size:11px; color:#64748b; }
+.mode-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:10px; font-weight:600; text-transform:uppercase; margin-top:6px; letter-spacing:.5px; }
+.mode-badge.demo { background:rgba(251,191,36,.2); color:#fbbf24; }
+.mode-badge.prod { background:rgba(5,150,105,.2); color:#34d399; }
+
+/* Main */
+.main { flex:1; display:flex; flex-direction:column; min-width:0; }
+.header { background:var(--bg-card); border-bottom:1px solid var(--border); padding:12px 24px; display:flex; align-items:center; justify-content:space-between; }
+.header h2 { font-size:16px; font-weight:700; }
+.pipeline-indicator { display:flex; gap:0; font-size:11px; }
+.pipe-step { padding:4px 10px; background:var(--bg); border:1px solid var(--border); color:var(--text-light); }
+.pipe-step:first-child { border-radius:6px 0 0 6px; }
+.pipe-step:last-child { border-radius:0 6px 6px 0; }
+.pipe-step.hit { background:rgba(5,150,105,.1); border-color:#6ee7b7; color:var(--success); }
+.pipe-step.active { background:rgba(79,70,229,.1); border-color:var(--primary-light); color:var(--primary); animation:pulse 1.2s infinite; }
+
+/* Chat */
+.chat-container { flex:1; overflow-y:auto; padding:24px; display:flex; flex-direction:column; gap:16px; }
+.welcome-card { text-align:center; padding:48px 20px; }
+.welcome-card .logo { font-size:48px; margin-bottom:12px; }
+.welcome-card h2 { font-size:22px; font-weight:700; margin-bottom:8px; color:var(--text); }
+.welcome-card p { color:var(--text-light); margin-bottom:24px; font-size:14px; }
+.quick-questions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:700px; margin:0 auto; }
+.quick-btn { padding:8px 16px; background:var(--bg-card); border:1px solid var(--border); border-radius:20px; font-size:13px; cursor:pointer; transition:.15s; white-space:nowrap; color:var(--text); }
+.quick-btn:hover { background:var(--primary); color:#fff; border-color:var(--primary); }
+
+/* Messages */
+.msg { display:flex; gap:12px; max-width:800px; animation:fadeIn .3s ease; }
+.msg.user { align-self:flex-end; flex-direction:row-reverse; }
+.msg.assistant { align-self:flex-start; }
+.msg-avatar { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
+.msg.user .msg-avatar { background:var(--primary); color:#fff; }
+.msg.assistant .msg-avatar { background:#e0e7ff; color:var(--primary); }
+.msg-bubble { padding:12px 16px; border-radius:var(--radius); font-size:14px; line-height:1.7; white-space:pre-wrap; word-break:break-word; }
+.msg.user .msg-bubble { background:var(--primary); color:#fff; border-bottom-right-radius:4px; }
+.msg.assistant .msg-bubble { background:var(--bg-card); border:1px solid var(--border); border-bottom-left-radius:4px; box-shadow:var(--shadow); }
+.msg-meta { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:11px; }
+.msg.user .msg-meta { justify-content:flex-end; }
+.route-badge { display:inline-flex; align-items:center; gap:4px; padding:3px 10px; border-radius:12px; font-size:11px; font-weight:600; }
+.route-badge.redis { background:#fef3c7; color:#92400e; }
+.route-badge.mysql { background:#dbeafe; color:#1e40af; }
+.route-badge.milvus { background:#ede9fe; color:#6d28d9; }
+.route-badge.llm_direct { background:#fce7f3; color:#9d174d; }
+.type-badge { display:inline-flex; align-items:center; gap:4px; padding:3px 10px; border-radius:12px; font-size:11px; font-weight:600; }
+.type-badge.general { background:#d1fae5; color:#065f46; }
+.type-badge.professional { background:#e0e7ff; color:#3730a3; }
+
+/* Sources */
+.sources { margin-top:10px; }
+.source-item { display:flex; gap:8px; padding:8px 12px; background:var(--bg); border-radius:var(--radius-sm); font-size:12px; margin-top:4px; border-left:3px solid var(--primary); }
+.source-score { color:var(--primary); font-weight:700; white-space:nowrap; }
+
+/* Pipeline live */
+.pipeline-live { display:flex; gap:8px; align-items:center; padding:12px 24px; background:var(--bg-card); border-bottom:1px solid var(--border); overflow-x:auto; }
+.pl-step { display:flex; align-items:center; gap:6px; font-size:12px; white-space:nowrap; padding:6px 10px; border-radius:6px; background:var(--bg); color:var(--text-lighter); transition:.3s; }
+.pl-step.done { background:#d1fae5; color:var(--success); }
+.pl-step.active { background:rgba(79,70,229,.1); color:var(--primary); font-weight:600; animation:pulse 1s infinite; }
+.pl-arrow { color:var(--text-lighter); font-size:10px; flex-shrink:0; }
+
+/* Typing dots */
+.typing { display:flex; gap:4px; padding:4px 0; }
+.typing span { width:6px; height:6px; border-radius:50%; background:var(--text-lighter); animation:typing 1.4s infinite; }
+.typing span:nth-child(2) { animation-delay:.2s; }
+.typing span:nth-child(3) { animation-delay:.4s; }
+@keyframes typing { 0%,60%,100% { opacity:.4; transform:translateY(0); } 30% { opacity:1; transform:translateY(-5px); } }
+@keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes pulse { 0%,100% { box-shadow:0 0 0 0 rgba(79,70,229,.4); } 50% { box-shadow:0 0 0 6px rgba(79,70,229,0); } }
+
+/* Input */
+.input-area { padding:16px 24px; background:var(--bg-card); border-top:1px solid var(--border); }
+.input-row { display:flex; gap:12px; align-items:flex-end; }
+#questionInput { flex:1; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius); font-size:14px; font-family:inherit; resize:none; min-height:48px; max-height:120px; outline:none; transition:.15s; }
+#questionInput:focus { border-color:var(--primary); box-shadow:0 0 0 3px rgba(79,70,229,.1); }
+#sendBtn { padding:12px 28px; background:var(--primary); color:#fff; border:none; border-radius:var(--radius); font-size:14px; font-weight:600; cursor:pointer; transition:.15s; white-space:nowrap; }
+#sendBtn:hover { background:var(--primary-dark); transform:translateY(-1px); }
+#sendBtn:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+.input-hints { display:flex; gap:16px; margin-top:8px; font-size:11px; color:var(--text-lighter); }
+
+/* Stats */
+.stats-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:14px; padding:20px 24px; }
+.stat-card { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:18px; }
+.stat-value { font-size:26px; font-weight:700; }
+.stat-label { font-size:12px; color:var(--text-light); margin-top:4px; }
+.hit-rate-bar { display:flex; align-items:center; gap:8px; margin:6px 0; }
+.hit-rate-bar .fill { height:8px; border-radius:4px; transition:width .5s; }
+
+/* Admin */
+.admin-form { display:flex; flex-direction:column; gap:12px; }
+.admin-form input,.admin-form textarea,.admin-form select { padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-sm); font-size:14px; font-family:inherit; }
+.admin-form textarea { resize:vertical; }
+.admin-form input:focus,.admin-form textarea:focus { outline:none; border-color:var(--primary); }
+.admin-form button { padding:12px; background:var(--primary); color:#fff; border:none; border-radius:var(--radius-sm); font-size:14px; font-weight:600; cursor:pointer; }
+.admin-form button:hover { background:var(--primary-dark); }
+
+/* Scrollbar */
+.chat-container::-webkit-scrollbar { width:5px; }
+.chat-container::-webkit-scrollbar-track { background:transparent; }
+.chat-container::-webkit-scrollbar-thumb { background:var(--text-lighter); border-radius:3px; }
+
+/* Mobile */
+@media (max-width:768px) {
+  .sidebar { display:none; }
+  .header { padding:8px 16px; }
+  .header h2 { font-size:14px; }
+  .pipeline-indicator { display:none; }
+  .chat-container { padding:12px; }
+  .input-area { padding:12px 16px; }
+  .msg { max-width:100%; }
+  .stats-grid { grid-template-columns:repeat(2,1fr); }
+}
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <h1>🏢 RAG Q&A System</h1>
+    <div class="subtitle">企业智能问答平台</div>
+    <div class="mode-badge demo" id="modeBadge">● DEMO</div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-item active" data-panel="chat" onclick="switchPanel('chat')">
+      <span class="icon">💬</span> 智能问答
+    </div>
+    <div class="nav-item" data-panel="stats" onclick="switchPanel('stats')">
+      <span class="icon">📊</span> 系统统计
+    </div>
+    <div class="nav-item" data-panel="admin" onclick="switchPanel('admin')">
+      <span class="icon">⚙️</span> 问答管理
+    </div>
+    <div class="nav-item" data-panel="docs" onclick="switchPanel('docs')">
+      <span class="icon">📖</span> 知识库文档
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    <div>v1.0.0 · BERT + BGE + Claude</div>
+    <div id="apiStatus">⏳ 检测中...</div>
+  </div>
+</aside>
+
+<!-- Main -->
+<main class="main">
+  <header class="header">
+    <h2 id="panelTitle">💬 智能问答</h2>
+    <div class="pipeline-indicator">
+      <span class="pipe-step">🔍 分类</span>
+      <span class="pipe-step">⚡ Redis</span>
+      <span class="pipe-step">🗄️ MySQL</span>
+      <span class="pipe-step">🧠 RAG</span>
+      <span class="pipe-step">✨ 生成</span>
+    </div>
+  </header>
+
+  <!-- Live pipeline -->
+  <div class="pipeline-live" id="pipelineLive" style="display:none;">
+    <div class="pl-step" id="pl-classify"><span>🔍</span> 分类中</div>
+    <span class="pl-arrow">→</span>
+    <div class="pl-step" id="pl-redis"><span>⚡</span> Redis</div>
+    <span class="pl-arrow">→</span>
+    <div class="pl-step" id="pl-mysql"><span>🗄️</span> MySQL</div>
+    <span class="pl-arrow">→</span>
+    <div class="pl-step" id="pl-rag"><span>🧠</span> RAG/Milvus</div>
+    <span class="pl-arrow">→</span>
+    <div class="pl-step" id="pl-gen"><span>✨</span> 生成回答</div>
+  </div>
+
+  <!-- Chat panel -->
+  <div id="chatPanel" class="chat-container">
+    <div class="welcome-card">
+      <div class="logo">🏢</div>
+      <h2>企业智能问答系统</h2>
+      <p>三层知识库架构 · BERT智能分类 · BGE-M3向量检索 · RAG增强生成</p>
+      <div class="quick-questions">
+        <button class="quick-btn" onclick="quickAsk(this)">🏖️ 公司年假政策是什么？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">💻 如何重置VPN密码？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">📋 差旅报销流程？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">🛡️ 数据安全规定？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">📝 合同审批流程？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">🍽️ 食堂开放时间？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">🏢 如何预订会议室？</button>
+        <button class="quick-btn" onclick="quickAsk(this)">🚀 产品上线发布流程？</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stats panel -->
+  <div id="statsPanel" style="display:none;overflow-y:auto;flex:1;">
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">总查询次数</div></div>
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">今日查询</div></div>
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">平均响应 (ms)</div></div>
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">满意度</div></div>
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">已索引文档</div></div>
+      <div class="stat-card"><div class="stat-value">—</div><div class="stat-label">知识块总数</div></div>
+    </div>
+    <div style="padding:0 24px 20px;" id="hitRates"></div>
+  </div>
+
+  <!-- Admin panel -->
+  <div id="adminPanel" style="display:none;overflow-y:auto;flex:1;padding:24px;">
+    <div style="max-width:560px;">
+      <h3 style="margin-bottom:16px;">📝 添加标准问答对</h3>
+      <div class="admin-form">
+        <input id="adminQ" placeholder="问题（如：如何重置VPN密码？）">
+        <textarea id="adminA" placeholder="标准答案..." rows="4"></textarea>
+        <div style="display:flex;gap:12px;align-items:center;">
+          <select id="adminCat">
+            <option value="general">📋 通用日常问题</option>
+            <option value="professional">🔬 专业业务问题</option>
+          </select>
+          <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+            <input type="checkbox" id="adminHF"> 高频问题（缓存至Redis）
+          </label>
+        </div>
+        <button onclick="addQAPair()">添加问答对</button>
+      </div>
+      <div id="adminMsg" style="margin-top:12px;font-size:13px;"></div>
+    </div>
+  </div>
+
+  <!-- Docs panel -->
+  <div id="docsPanel" style="display:none;overflow-y:auto;flex:1;padding:24px;">
+    <div style="max-width:560px;">
+      <h3 style="margin-bottom:16px;">📖 知识库文档管理</h3>
+      <div style="border:2px dashed var(--border);border-radius:var(--radius);padding:32px;text-align:center;color:var(--text-light);margin-bottom:16px;cursor:pointer;" onclick="document.getElementById('docInput').click()">
+        <div style="font-size:36px;margin-bottom:8px;">📁</div>
+        <p>点击上传文档</p>
+        <p style="font-size:12px;margin-top:4px;">PDF · DOCX · TXT · Markdown</p>
+        <input type="file" id="docInput" multiple accept=".pdf,.docx,.txt,.md" style="display:none;" onchange="uploadDocs()">
+      </div>
+      <div id="docList" style="font-size:13px;color:var(--text-light);"></div>
+    </div>
+  </div>
+
+  <!-- Input -->
+  <div class="input-area" id="inputArea">
+    <div class="input-row">
+      <textarea id="questionInput" placeholder="输入您的问题，按 Enter 发送..." rows="1"
+        onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendQuestion();}"></textarea>
+      <button id="sendBtn" onclick="sendQuestion()">发送 ↵</button>
+    </div>
+    <div class="input-hints">
+      <span>↵ 发送</span><span>Shift+↵ 换行</span><span>自动识别问题类型</span><span id="modeHint">🟡 演示模式</span>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── State ──
+const API = '/api/v1';
+let isStreaming = false, currentPanel = 'chat', demoMode = true;
+
+// ── Init ──
+(async () => {
+  try {
+    const r = await fetch(API + '/health');
+    const h = await r.json();
+    demoMode = h.services?.mysql === 'disconnected' || h.status === 'degraded' || false;
+    document.getElementById('modeBadge').className = 'mode-badge ' + (demoMode ? 'demo' : 'prod');
+    document.getElementById('modeBadge').textContent = demoMode ? '● DEMO' : '● LIVE';
+    document.getElementById('modeHint').textContent = demoMode ? '🟡 演示模式（免配置）' : '🟢 全服务在线';
+    document.getElementById('apiStatus').textContent = demoMode ? '🟡 演示模式运行中' : '🟢 全服务连接正常';
+    if (currentPanel === 'stats') loadStats();
+  } catch(e) {
+    document.getElementById('apiStatus').textContent = '🔴 服务未启动';
+    document.getElementById('modeHint').textContent = '🔴 后端服务未连接';
+  }
+})();
+
+// ── Panel switching ──
+function switchPanel(name) {
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  document.querySelector(`[data-panel="${name}"]`)?.classList.add('active');
+  ['chat','stats','admin','docs'].forEach(p => {
+    document.getElementById(p+'Panel').style.display = p===name ? (p==='chat'?'flex':'block') : 'none';
+  });
+  document.getElementById('inputArea').style.display = name==='chat' ? '' : 'none';
+  document.getElementById('panelTitle').textContent = {chat:'💬 智能问答',stats:'📊 系统统计',admin:'⚙️ 问答管理',docs:'📖 知识库文档'}[name];
+  currentPanel = name;
+  if (name==='stats') loadStats();
+  if (name==='docs') loadDocs();
+}
+
+// ── Chat ──
+async function sendQuestion() {
+  const input = document.getElementById('questionInput');
+  const q = input.value.trim();
+  if (!q || isStreaming) return;
+  input.value = ''; isStreaming = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  const wc = document.querySelector('.welcome-card');
+  if (wc) wc.remove();
+
+  const chat = document.getElementById('chatPanel');
+  const mid = 'm'+Date.now();
+  let fullText = '', meta = {}, bubbleEl = null;
+
+  // User msg
+  chat.insertAdjacentHTML('beforeend',
+    `<div class="msg user" id="${mid}-u"><div class="msg-avatar">👤</div><div><div class="msg-bubble">${esc(q)}</div></div></div>`);
+
+  // Assistant placeholder
+  chat.insertAdjacentHTML('beforeend',
+    `<div class="msg assistant" id="${mid}-a"><div class="msg-avatar">🤖</div><div style="min-width:0;"><div class="msg-bubble"><div class="typing"><span></span><span></span><span></span></div></div></div></div>`);
+  scrollDown();
+
+  // Show pipeline
+  const pl = document.getElementById('pipelineLive');
+  pl.style.display = 'flex';
+  resetPipeline();
+
+  try {
+    const resp = await fetch(API+'/query/stream', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({question:q, stream:true})
+    });
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', currentEvent = '';
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream:true});
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+
+      for (const line of lines) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim();
+          updatePipelineStep(currentEvent);
+        } else if (line.startsWith('data: ')) {
+          try {
+            const d = JSON.parse(line.slice(6));
+            handleSSEEvent(currentEvent, d);
+          } catch(e) { /* skip malformed */ }
+        }
+      }
+    }
+
+    function handleSSEEvent(event, d) {
+      switch (event) {
+        case 'status':
+          // Update status message
+          break;
+        case 'classified':
+          meta.question_type = d.type;
+          meta.confidence = d.confidence;
+          setPipelineDone('pl-classify');
+          break;
+        case 'retrieving':
+          if (d.route) {
+            const map = {redis:'pl-redis',mysql:'pl-mysql',milvus:'pl-rag'};
+            Object.values(map).forEach(id => document.getElementById(id)?.classList.remove('active'));
+            const el = map[d.route];
+            if (el) document.getElementById(el).classList.add('active');
+          }
+          break;
+        case 'found':
+          meta.route = d.route;
+          break;
+        case 'generating':
+          meta.route = d.route || meta.route;
+          setPipelineDone('pl-gen');
+          break;
+        case 'token':
+          fullText += d.content;
+          initBubble();
+          if (bubbleEl) bubbleEl.textContent = fullText;
+          scrollDown();
+          break;
+        case 'done':
+          meta.route = d.route || meta.route;
+          meta.question_type = d.question_type || meta.question_type;
+          setAllPipelineDone();
+          break;
+        case 'error':
+          initBubble();
+          if (bubbleEl) bubbleEl.textContent = '⚠️ ' + (d.message || '发生错误');
+          break;
+      }
+    }
+
+    function initBubble() {
+      if (bubbleEl) return;
+      const container = document.getElementById(mid+'-a').querySelector('div:last-child');
+      container.innerHTML = '<div class="msg-bubble" id="'+mid+'-b"></div>';
+      bubbleEl = document.getElementById(mid+'-b');
+    }
+
+    // If SSE streaming didn't produce text, fallback to non-streaming
+    if (!fullText) {
+      throw new Error('No streaming output');
+    }
+
+    finalizeMessage(mid, meta, fullText);
+
+  } catch(e) {
+    // Fallback: non-streaming POST
+    try {
+      const r = await fetch(API+'/query', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({question:q})
+      });
+      const data = await r.json();
+      const container = document.getElementById(mid+'-a').querySelector('div:last-child');
+      container.innerHTML = '<div class="msg-bubble">' + esc(data.answer) + '</div>';
+      finalizeMessage(mid, data, data.answer);
+      highlightFinalRoute(data.route);
+    } catch(e2) {
+      const container = document.getElementById(mid+'-a').querySelector('div:last-child');
+      container.innerHTML = '<div class="msg-bubble" style="color:var(--danger);">抱歉，服务暂不可用。请确认后端已启动。</div>';
+    }
+  } finally {
+    document.getElementById('pipelineLive').style.display = 'none';
+    resetPipeline();
+    isStreaming = false;
+    document.getElementById('sendBtn').disabled = false;
+  }
+}
+
+function finalizeMessage(mid, meta, text) {
+  const container = document.getElementById(mid+'-a');
+  const metaDiv = container.querySelector('div:last-child');
+  let badges = '';
+  if (meta.question_type) {
+    badges += `<span class="type-badge ${meta.question_type}">${meta.question_type==='professional'?'🔬 专业业务':'📋 通用日常'}</span>`;
+  }
+  if (meta.route) {
+    badges += `<span class="route-badge ${meta.route}">${routeLabel(meta.route)}</span>`;
+  }
+  if (meta.response_time_ms) {
+    badges += `<span style="font-size:10px;color:var(--text-lighter);">⏱ ${Math.round(meta.response_time_ms)}ms</span>`;
+  }
+  if (meta.mode === 'demo') {
+    badges += '<span style="font-size:10px;color:var(--warning);">🟡 演示</span>';
+  }
+  if (badges) metaDiv.insertAdjacentHTML('beforeend', '<div class="msg-meta">'+badges+'</div>');
+
+  // Sources
+  if (meta.sources && meta.sources.length) {
+    const src = document.createElement('div');
+    src.className = 'sources';
+    meta.sources.forEach(s => {
+      src.innerHTML += `<div class="source-item"><span class="source-score">${(s.relevance*100).toFixed(0)}%</span><span>${esc(s.source)} · 块 #${s.chunk_index}</span></div>`;
+    });
+    metaDiv.appendChild(src);
+  }
+
+  highlightFinalRoute(meta.route);
+}
+
+function highlightFinalRoute(route) {
+  const steps = {redis:1, mysql:2, milvus:3, llm_direct:4};
+  const idx = steps[route] || 0;
+  document.querySelectorAll('.pipe-step').forEach(el => el.classList.remove('hit'));
+  const all = document.querySelectorAll('.pipe-step');
+  for (let i=0; i<=idx && i<all.length; i++) all[i].classList.add('hit');
+}
+
+function routeLabel(r) {
+  return {redis:'⚡ Redis',mysql:'🗄️ MySQL',milvus:'🧠 Milvus RAG',llm_direct:'✨ LLM Direct'}[r] || r;
+}
+
+function updatePipelineStep(event) {
+  const map = {classified:'pl-classify',retrieving:null,found:null,generating:'pl-gen',done:null};
+  if (event === 'classified') setPipelineDone('pl-classify');
+  if (event === 'generating' || event === 'found') document.getElementById('pl-gen').classList.add('active');
+  if (event === 'done') setAllPipelineDone();
+}
+
+function setPipelineDone(id) {
+  const el = document.getElementById(id);
+  if (el) { el.classList.add('done'); el.classList.remove('active'); }
+}
+
+function setAllPipelineDone() {
+  document.querySelectorAll('#pipelineLive .pl-step').forEach(el => { el.classList.add('done'); el.classList.remove('active'); });
+}
+
+function resetPipeline() {
+  document.querySelectorAll('#pipelineLive .pl-step').forEach(el => { el.classList.remove('done','active'); });
+}
+
+function quickAsk(btn) { document.getElementById('questionInput').value = btn.textContent.trim(); sendQuestion(); }
+
+function scrollDown() {
+  const chat = document.getElementById('chatPanel');
+  requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
+}
+
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ── Stats ──
+async function loadStats() {
+  try {
+    const r = await fetch(API+'/admin/stats');
+    const s = await r.json();
+    document.getElementById('statsGrid').innerHTML = `
+      <div class="stat-card"><div class="stat-value">${s.total_queries||0}</div><div class="stat-label">总查询次数</div></div>
+      <div class="stat-card"><div class="stat-value">${s.queries_today||0}</div><div class="stat-label">今日查询</div></div>
+      <div class="stat-card"><div class="stat-value">${Math.round(s.avg_response_time_ms||0)}ms</div><div class="stat-label">平均响应时间</div></div>
+      <div class="stat-card"><div class="stat-value">${s.satisfaction_rate ? (s.satisfaction_rate*100).toFixed(0)+'%' : '—'}</div><div class="stat-label">用户满意度</div></div>
+      <div class="stat-card"><div class="stat-value">${s.documents_indexed||0}</div><div class="stat-label">已索引文档</div></div>
+      <div class="stat-card"><div class="stat-value">${s.total_chunks||0}</div><div class="stat-label">知识块总数</div></div>
+    `;
+    if (s.hit_rates) {
+      document.getElementById('hitRates').innerHTML = '<h4 style="margin-bottom:10px;">路由命中率</h4>' +
+        Object.entries(s.hit_rates).map(([k,v]) =>
+          `<div class="hit-rate-bar"><span style="width:80px;font-size:12px;">${routeLabel(k)}</span><span class="fill" style="width:${v*100}%;background:${['#f59e0b','#3b82f6','#8b5cf6','#ec4899'][{redis:0,mysql:1,milvus:2,llm_direct:3}[k]||0]};"></span><span style="font-size:11px;font-weight:700;">${(v*100).toFixed(1)}%</span></div>`
+        ).join('');
+    }
+  } catch(e) {
+    document.getElementById('statsGrid').innerHTML = '<div class="stat-card"><div class="stat-value">—</div><div class="stat-label">演示模式下统计数据不可用</div></div>';
+  }
+}
+
+// ── Admin ──
+async function addQAPair() {
+  const q = document.getElementById('adminQ').value.trim();
+  const a = document.getElementById('adminA').value.trim();
+  const cat = document.getElementById('adminCat').value;
+  const hf = document.getElementById('adminHF').checked;
+  if (!q || !a) { document.getElementById('adminMsg').innerHTML='<span style="color:var(--danger);">请填写问题和答案</span>'; return; }
+  try {
+    const r = await fetch(API+'/admin/qa-pairs', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question:q, answer:a, category:cat, priority:hf?1:0})
+    });
+    if (r.ok) {
+      document.getElementById('adminMsg').innerHTML='<span style="color:var(--success);">✅ 问答对添加成功！</span>';
+      document.getElementById('adminQ').value=''; document.getElementById('adminA').value='';
+    } else {
+      const e = await r.json();
+      document.getElementById('adminMsg').innerHTML=`<span style="color:var(--danger);">❌ ${e.detail?.message||'添加失败'}</span>`;
+    }
+  } catch(e) {
+    document.getElementById('adminMsg').innerHTML='<span style="color:var(--warning);">⚠️ 需启动完整服务才能添加问答对</span>';
+  }
+}
+
+// ── Documents ──
+async function loadDocs() {
+  try {
+    const r = await fetch(API+'/documents?page_size=50');
+    const d = await r.json();
+    const el = document.getElementById('docList');
+    if (d.items?.length) {
+      el.innerHTML = d.items.map(doc =>
+        `<div style="padding:10px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+          <div><strong>${esc(doc.title)}</strong><br><span style="font-size:11px;color:var(--text-light);">${doc.file_type} · ${doc.status} · ${doc.chunk_count} 个chunks</span></div>
+          <span style="font-size:10px;color:var(--text-lighter);">${doc.created_at?.split('T')[0]||''}</span>
+        </div>`
+      ).join('');
+    } else {
+      el.innerHTML = '<p style="text-align:center;color:var(--text-light);padding:20px;">暂无已索引文档<br><small>上传文档以启用 Milvus RAG 检索</small></p>';
+    }
+  } catch(e) {
+    document.getElementById('docList').innerHTML = '<p style="text-align:center;color:var(--warning);padding:20px;">⚠️ 需启动完整服务查看文档列表</p>';
+  }
+}
+
+async function uploadDocs() {
+  const files = document.getElementById('docInput').files;
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  try {
+    const r = await fetch(API+'/documents/upload', {method:'POST', body:fd});
+    const data = await r.json();
+    alert(`✅ 已上传 ${data.documents?.length||0} 个文档`);
+    loadDocs();
+  } catch(e) { alert('上传失败：'+e.message); }
+}
+</script>
+</body>
+</html>
